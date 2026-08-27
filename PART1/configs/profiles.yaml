@@ -1,0 +1,84 @@
+# Named profiles for model size + tuned scoring hyperparameters.
+#
+# Pick one with the VAD_PROFILE env var (or .env, or Colab secret) before running
+# VAD_setup_workbook.ipynb / Colab_Runner.ipynb, e.g.:
+#   export VAD_PROFILE=colab_a100_40gb
+#
+# "auto" fields defer to vad/hardware.py's automatic free-VRAM detection instead of a
+# fixed choice -- use that unless you specifically want to force a smaller/larger model
+# than what would be auto-selected (e.g. forcing 4-bit on a big GPU to save VRAM for
+# something else, or testing whether a larger model changes the benchmark numbers).
+#
+# window_size / temporal_window / temperature are the three hyperparameters tuned by
+# vad/hpo.py (see results/hpo_best_params_novelty.json for the current best values,
+# re-derived after novelty #3's cold-start mitigation -- see METHODOLOGY.md section 12).
+# fusion_mode: "static" (original fixed-weight baseline) or "adaptive" (novelty #1).
+
+local_12gb:
+  description: >
+    Default profile for a single consumer GPU in the 8-16GB range (this repo's
+    reference hardware: RTX 3060, 12GB). 4-bit LLaVA-Next-7B fits comfortably
+    alongside YOLO/ResNet-50/the sentence embedder.
+  llava_quantization: auto     # -> 4-bit nf4 on this hardware; alternatives: 4bit | 8bit | fp16 | cpu
+  yolo_checkpoint: auto        # -> yolo11m.pt on this hardware; alternatives: yolo11n.pt (smaller/faster) | yolo11l.pt | yolo11x.pt (larger/more accurate)
+  reasoning_model: llama3:8b   # must be `ollama pull`-ed on whichever OLLAMA_HOST you point at
+  window_size: 45
+  temporal_window: 25
+  temperature: 0.1485
+  fusion_mode: adaptive
+
+colab_t4_16gb:
+  description: >
+    Google Colab's free-tier GPU (T4, 16GB). Slightly more headroom than the local
+    profile -- 8-bit quantization trades a bit of speed for less accuracy loss than
+    4-bit, while still leaving room for YOLO/ResNet-50/the embedder.
+  llava_quantization: 8bit     # alternatives: 4bit (more headroom for a bigger YOLO checkpoint) | auto
+  yolo_checkpoint: yolo11m.pt  # alternatives: yolo11n.pt | yolo11l.pt
+  reasoning_model: llama3:8b
+  window_size: 45
+  temporal_window: 25
+  temperature: 0.1485
+  fusion_mode: adaptive
+
+colab_a100_40gb:
+  description: >
+    Colab Pro/Pro+ with an A100 (40GB) or similar large GPU. Full fp16 precision (no
+    quantization accuracy loss) and the largest YOLO checkpoint for best detection
+    accuracy, since VRAM is no longer the binding constraint.
+  llava_quantization: fp16     # alternatives: 8bit (if sharing the GPU with something else)
+  yolo_checkpoint: yolo11x.pt  # largest/most accurate; alternatives: yolo11l.pt | yolo11m.pt
+  reasoning_model: llama3:8b   # consider a larger Ollama model here too, e.g. qwen2.5-coder:14b or a 30B+ instruct model, if your OLLAMA_HOST has the VRAM for it
+  window_size: 45
+  temporal_window: 25
+  temperature: 0.1485
+  fusion_mode: adaptive
+
+low_resource:
+  description: >
+    <6GB VRAM or CPU-only. 4-bit LLaVA-Next-7B plus partial CPU offload is still tight
+    here -- vad/hardware.py falls back to this automatically below 6GB free VRAM, but
+    expect slow captioning. For genuinely constrained hardware, consider swapping the
+    live analyzer's captioner for BLIP (vad/vlm_compare.py's caption_with_blip) instead
+    of LLaVA-Next -- not wired into GeneralSceneAnalyzer by default, see that module's
+    docstring for why (Ollama-served vision models are the recommended low-resource path).
+  llava_quantization: auto     # -> 4-bit + CPU offload on this hardware; alternatives: cpu (fp32, slow but no VRAM ceiling)
+  yolo_checkpoint: yolo11n.pt  # smallest/fastest, leaves maximum headroom for LLaVA
+  reasoning_model: llama3:8b   # a smaller Ollama model (e.g. phi3) may be worth trying if your server is also VRAM-constrained
+  window_size: 45
+  temporal_window: 25
+  temperature: 0.1485
+  fusion_mode: adaptive
+
+fast_mode_only:
+  description: >
+    Benchmark/evaluation only (vad/evaluate.py, scripts/run_benchmark.py) -- no LLaVA or
+    Ollama involved at all, so llava_quantization/reasoning_model are unused by this
+    profile's intended callers. Useful as the "cheap, full-test-set" profile referenced
+    throughout METHODOLOGY.md section 6.
+  llava_quantization: auto
+  yolo_checkpoint: yolo11n.pt
+  reasoning_model: llama3:8b
+  window_size: 45
+  temporal_window: 25
+  temperature: 0.1485
+  fusion_mode: adaptive        # alternative: static, to reproduce the original fixed-weight baseline

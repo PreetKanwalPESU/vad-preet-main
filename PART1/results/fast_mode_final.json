@@ -1,0 +1,84 @@
+{
+  "generated_at": "2026-07-02T19:24:02.740403",
+  "rows": [
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "static",
+      "params": "hpo_tuned_novelty",
+      "novelty_coldstart": true,
+      "window_size": 40,
+      "temporal_window": 25,
+      "temperature": 1.1225402551421626,
+      "auc": 0.5129242412214547,
+      "eer": 0.4669365721997301,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "adaptive",
+      "params": "hpo_tuned_novelty",
+      "novelty_coldstart": true,
+      "window_size": 40,
+      "temporal_window": 25,
+      "temperature": 1.1225402551421626,
+      "auc": 0.6204715408430579,
+      "eer": 0.419925379058506,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "static",
+      "params": "hpo_tuned_novelty",
+      "novelty_coldstart": true,
+      "window_size": 40,
+      "temporal_window": 25,
+      "temperature": 1.1225402551421626,
+      "auc": 0.26927080539612724,
+      "eer": 0.6760798288902001,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "adaptive",
+      "params": "hpo_tuned_novelty",
+      "novelty_coldstart": true,
+      "window_size": 40,
+      "temporal_window": 25,
+      "temperature": 1.1225402551421626,
+      "auc": 0.5306473944644102,
+      "eer": 0.5003033980582524,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "static",
+      "params": "hpo_tuned_novelty",
+      "novelty_coldstart": true,
+      "window_size": 40,
+      "temporal_window": 25,
+      "temperature": 1.1225402551421626,
+      "auc": 0.5402030505749106,
+      "eer": 0.4708986764583606,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "adaptive",
+      "params": "hpo_tuned_novelty",
+      "novelty_coldstart": true,
+      "window_size": 40,
+      "temporal_window": 25,
+      "temperature": 1.1225402551421626,
+      "auc": 0.49772857318380515,
+      "eer": 0.507560735327307,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    }
+  ],
+  "note": "Novelty #3 (cold-start mitigation) + HPO-tuned params re-derived against the updated scorer."
+}

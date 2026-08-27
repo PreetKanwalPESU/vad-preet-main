@@ -1,0 +1,67 @@
+{
+  "generated_at": "2026-07-04T01:39:06.311671",
+  "status": "in_progress",
+  "method": "Part 1 Opt2: Opt1 signals + LAVAD-style windowed VLM caption / LLM anomaly judgment",
+  "results": [
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "static",
+      "auc": 0.5461342647720357,
+      "eer": 0.46506840252970283,
+      "n_frames": 2000,
+      "n_anomalous": 1235,
+      "clips_sampled": 10,
+      "frame_stride": 1
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "adaptive",
+      "auc": 0.5270662327009076,
+      "eer": 0.4976026037945543,
+      "n_frames": 2000,
+      "n_anomalous": 1235,
+      "clips_sampled": 10,
+      "frame_stride": 1
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "static",
+      "auc": 0.6633337579788661,
+      "eer": 0.39243114037440324,
+      "n_frames": 2010,
+      "n_anomalous": 1648,
+      "clips_sampled": 12,
+      "frame_stride": 1
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "adaptive",
+      "auc": 0.5304772568792576,
+      "eer": 0.48355280802445955,
+      "n_frames": 2010,
+      "n_anomalous": 1648,
+      "clips_sampled": 12,
+      "frame_stride": 1
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "static",
+      "auc": 0.5476373235698504,
+      "eer": 0.4625893750668155,
+      "n_frames": 15324,
+      "n_anomalous": 3712,
+      "clips_sampled": 21,
+      "frame_stride": 1
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "adaptive",
+      "auc": 0.5143820917273451,
+      "eer": 0.4986375661473862,
+      "n_frames": 15324,
+      "n_anomalous": 3712,
+      "clips_sampled": 21,
+      "frame_stride": 1
+    }
+  ]
+}

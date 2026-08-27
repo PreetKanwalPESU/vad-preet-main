@@ -1,0 +1,371 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Trained Still Wins: Narrowing the Gap to Zero-Shot Video Anomaly Detection}
+
+\author{
+\IEEEauthorblockN{A}
+\IEEEauthorblockA{
+\textit{Independent Researcher} \\
+a@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Video anomaly detection has two very different answers to the question of how a system should learn what ``normal'' looks like. The dominant answer is to train on hours of normal footage from the exact camera a system will monitor, so it learns that scene's own notion of normal. A newer answer says to skip training altogether and lean on pretrained vision and language models that already have a broad, general-purpose understanding of everyday scenes. The second answer is far more convenient to deploy, but how much accuracy does it actually give up, and can any of that gap be closed without training on the target scene? This paper answers both questions directly. We train our own simplified future-frame-prediction architecture, based on Liu \emph{et al.} but with their optical-flow (FlowNet) consistency loss and adversarial (GAN) training both discarded, on the normal-only training split of three standard benchmarks -- UCSD Ped1, UCSD Ped2, and CUHK Avenue -- and measure the frame-level AUC it achieves once it has seen each scene's own normal footage: a mean of 0.848. We then measure a training-free system that never sees a single frame of any target scene, and find it starts far behind, at a mean AUC of 0.567. Studying why reveals a specific, fixable cause: the training-free system's semantic signal, which should let it recognize an unusual scene the same way a person reading a plain-language description of it would, is missing in practice, because the vision-language model that would normally produce it is far too slow to run over a full benchmark test set. We close this specific gap in three progressively more capable ways, all evaluated end to end on full test sets rather than samples: CLIP-Guided Semantic Grounding (CSG), which scores CLIP alignment against text prompts on every frame; Vision-Language Reasoning (VLR), which restores genuine captioning and language-model reasoning at a tractable, window-level granularity; and Statistically-Calibrated Semantic Grounding (SCSG), which refines CSG's single similarity score into a covariance-aware distance from a fixed reference distribution. Our best training-free method raises mean AUC to 0.653, closing roughly a third of the gap to the trained model without ever training on a target scene. Despite this progress, the trained model remains decisively ahead on every single benchmark we test, even in this deliberately simplified, FlowNet-free and GAN-free form: our central finding is that scene-specific training still matters a great deal, and training-free vision-language grounding narrows that gap without yet closing it. We report every result honestly, including cases where a more sophisticated method did not beat a simpler one, and discuss concretely what the remaining two-thirds of the gap tells us about what training still buys a video anomaly detector that no amount of general-purpose pretraining currently replaces.
+\end{abstract}
+
+\begin{IEEEkeywords}
+video anomaly detection, vision-language models, CLIP, zero-shot learning, training-free, semantic grounding, future frame prediction
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Video anomaly detection (VAD) asks a simple question of a video stream: is something unusual happening right now? The difficulty is that ``unusual'' means something different in every scene. A car driving past is normal on a road and alarming on a footpath. A person running is normal outside a gym and worth flagging in a quiet hallway at night. The same scene-dependent notion of ``unusual'' shows up outside pedestrian-camera footage too -- a remote exam-proctoring system, for instance, has to flag behavior that deviates from an expected norm in much the same spirit \cite{moshayedi2025emtihan}. Because of this, the dominant approach in the field has long been to train a model on hours of normal footage from the specific camera it will monitor, so that it learns what counts as normal for that scene, and flags anything that deviates from it \cite{mahadevan2010mppca, hasan2016temporal, luo2017convlstm, ronneberger2015unet, liu2018framepred, gong2019memae, park2020mnad}. These trained models work well, and remain the strongest performers on standard benchmarks. But they come with a real deployment cost: every new camera needs its own normal-footage dataset and its own training run before it can be trusted -- a cost that shows up just as concretely outside pedestrian-walkway benchmarks, for instance in service robots that must be re-tuned to each new deployment scene \cite{moshayedi2024foodiebot} or in IoT-based monitoring systems built around one specific, fixed installation \cite{moshayedi2024attendance}.
+
+An alternative line of work asks whether a system can flag anomalies without ever training on the target scene at all, by leaning on large vision and language models that already have a broad, general-purpose understanding of what everyday scenes look like. Recent work in this direction has shown real promise. AnyAnomaly \cite{ahn2026anyanomaly} uses a vision-language model to answer, frame by frame, whether a user-specified event is present in a scene. LAVAD \cite{zanella2024lavad} captions every frame of a video, cleans the captions using cross-modal similarity, and lets a large language model reason over the captions to produce anomaly scores, all without any training. A more recent line of work \cite{zia2026geometry} goes further, using geometry-aware feature spaces and test-time prompt calibration to squeeze out additional accuracy. These systems share a key property that trained models cannot offer: point them at a brand-new scene and they work immediately, with no retraining and no per-camera data collection. The same convenience-versus-accuracy tension shows up in other deployed vision systems built around deep learning \cite{moshayedi2022deeplearning}, from UAV-based traffic speed enforcement in smart cities \cite{moshayedi2023trafficuav} to vision-based behavioral monitoring systems built for one specific applied setting \cite{moshayedi2023visionsleep}. But the field has, until now, mostly discussed this convenience in the abstract, without measuring, on the same benchmarks with the same evaluation protocol, exactly how much accuracy it costs relative to simply training on the target scene. That is the question this paper sets out to answer with actual numbers rather than intuition.
+
+To get those numbers, we first build the trained side of the comparison ourselves: a future-frame-prediction convolutional network, following Liu \emph{et al.} \cite{liu2018framepred}, trained separately on each benchmark's own normal-only training split. This is a deliberately unglamorous, well-understood trained baseline, not a new contribution -- its only job in this paper is to answer ``what does scene-specific training actually buy you here?'' with a concrete number. It turns out to buy quite a lot: a mean frame-level AUC of 0.848 across UCSD Ped1, UCSD Ped2, and CUHK Avenue, once it has been given normal footage from the exact camera it is evaluated on.
+
+Our training-free starting point is a rolling-history multi-signal design, in which several independent signals -- how different does this frame look visually, what objects are newly present, how erratic has the anomaly score itself been recently -- are fused into one composite anomaly score for each frame, compared only against what the same clip has shown so far. This design has a real strength: it needs no training data of any kind, not even a single normal clip, and it generalizes to any camera immediately. Measured on the same full test sets and the same frame-level AUC metric as our trained model, it reaches a mean AUC of only 0.567 -- a 28.1-point gap. Studying why reveals a specific, fixable cause, not just a vague ``training helps.'' A genuine semantic signal -- ``does this look normal, described in plain language'' -- requires captioning every sampled frame with a vision-language model and reasoning over that caption with a language model. Doing this for every frame of every clip in a benchmark test set, which can mean thousands of frames per dataset, is far too slow to be practical on ordinary hardware. As a result, the semantic component is often dropped entirely when such systems are actually benchmarked at scale, leaving only the visual, object, and temporal signals to do the work. This is a real, measurable gap, and it is the gap this paper closes -- as far as it can be closed without training on the target scene.
+
+We present three ways of restoring a meaningful semantic signal to this kind of pipeline, each with a different balance of cost, accuracy, and interpretability, and we evaluate every one of them, plus the trained future-frame-prediction model, on the full test sets of three standard benchmarks rather than on a small sample. Concretely, our contributions are:
+
+\begin{itemize}
+\item A direct, apples-to-apples measurement of the gap between a trained, scene-specific video anomaly detector and a training-free one, on the same three benchmarks, the same frame-level AUC and EER metrics, and the same evaluation code.
+\item \textbf{CLIP-Guided Semantic Grounding (CSG)}, a zero-shot semantic signal that compares a frame's CLIP embedding against small banks of normal- and abnormal-scene text prompts. It needs no history at all, so it is immune to the ``cold start'' problem that affects every history-relative signal on short clips, and it is cheap enough to run on every frame of every test clip. We also report a design dead end we hit and fixed along the way: comparing a frame's CLIP embedding against \emph{its own recent history}, mirroring how the original semantic signal worked, turns out to carry almost no usable signal on a fixed surveillance camera, because any two frames of the same background are already highly similar. Comparing against text prompts instead of image history is what makes the signal work.
+\item \textbf{Vision-Language Reasoning (VLR)}, which restores genuine captioning and language-model reasoning, but makes it tractable at benchmark scale by aggregating frames into short temporal windows, captioning one representative frame per window, and letting a language model judge the whole window at once from that caption and the objects detected in it.
+\item \textbf{Statistically-Calibrated Semantic Grounding (SCSG)}, which refines CSG's single similarity score into a proper multivariate distance from a fixed reference distribution of normal-scene profiles, using a shrinkage-regularized covariance so it remains stable even with a modest reference sample. We also report a second design lesson here: the reference distribution has to come from labeled-normal training footage, not from a clip's own history, or the same cold-start weakness CSG was built to avoid creeps back in.
+\item An honest, full-test-set evaluation of all three training-free methods, the shared baseline, and the trained model on UCSD Ped1, UCSD Ped2, and CUHK Avenue, including cases where a more sophisticated method did not outperform a simpler one, and a concrete discussion of what training still buys that our best training-free method cannot yet replace.
+\end{itemize}
+
+Taken together, our best training-free method (SCSG) raises mean AUC from 0.567 to 0.653 -- closing about 31\% of the 0.281-point gap to the trained model -- entirely without touching a single frame of target-scene training data. The remaining gap is the honest, quantified answer to how much training still matters.
+
+The rest of this paper is organized as follows. Section II reviews related work in both trained and training-free video anomaly detection. Section III describes the trained future-frame-prediction model, the training-free baseline framework, and each of our three training-free methods in turn. Section IV describes our experimental setup, including training and inference hardware for both paradigms. Section V reports and discusses our results, including the quantified gap and why it exists. Section VI concludes.
+
+\section{Related Work}
+
+We organize this review chronologically, tracing how the field moved from scene-specific trained models toward the training-free, vision-language-grounded approach this paper builds on. Because our own contribution is about restoring a genuine semantic signal without any target-scene training, we give the most attention to the training-free and zero-shot line of work; fully trained and heavily weakly-supervised methods are included mainly for context and contrast, not because we compare against them directly.
+
+\subsection{2010--2020: scene-specific trained models and the standard benchmarks}
+The benchmarks this paper reports on were themselves introduced during this period. Mahadevan \emph{et al.} \cite{mahadevan2010mppca} released the UCSD Ped1/Ped2 pedestrian-walkway benchmarks alongside a mixture-of-probabilistic-PCA and dynamic-texture model, one of the earliest statistical approaches to flagging crowd anomalies. Lu \emph{et al.} \cite{lu2013avenue} introduced the CUHK Avenue dataset together with a sparse-combination model fast enough to run at 150 frames per second. Ronneberger \emph{et al.} \cite{ronneberger2015unet} introduced the U-Net encoder-decoder architecture for biomedical image segmentation; it is not a VAD paper at all, but its skip-connected encoder-decoder design is the direct architectural ancestor of the future-frame-prediction network we train ourselves in Section III-A. Hasan \emph{et al.} \cite{hasan2016temporal} proposed learning temporal regularity directly from video with a fully convolutional autoencoder, establishing reconstruction error as a workable anomaly signal without any handcrafted features. Luo \emph{et al.} \cite{luo2017convlstm} added an explicit temporal memory to this idea with a convolutional LSTM autoencoder, capturing how a scene evolves over several frames rather than judging each frame in isolation. On the surveillance side, Sultani \emph{et al.} \cite{sultani2018ucfcrime} released the large-scale, weakly-labeled UCF-Crime dataset and paired it with a multiple-instance-learning ranking model, establishing weak, video-level supervision as a practical alternative to the frame-level labels earlier benchmarks assumed were available. Deep reconstruction and prediction methods dominated the second half of this decade: Liu \emph{et al.} \cite{liu2018framepred} reframed anomaly detection as future-frame prediction, flagging frames the network cannot predict well -- the approach our own trained model in Section III-A is a simplified version of -- and Gong \emph{et al.} \cite{gong2019memae} showed that a plain autoencoder reconstructs abnormal inputs too well for comfort, fixing this with an explicit memory module that constrains reconstruction to a bank of learned normal prototypes. Park \emph{et al.} \cite{park2020mnad} extended this memory-augmented idea further, sharpening the separation between normal and abnormal reconstruction error. Wu \emph{et al.} \cite{wu2020xdviolence} closed the decade with XD-Violence, a large multimodal (audio-visual) violence-detection benchmark, and a multi-branch model that fuses long-range, local, and score-dynamics cues. Every method in this period, including the ones we just described, needs a training set of normal (or weakly-labeled) footage collected from the cameras it will later monitor -- exactly the cost our trained baseline in Section III-A also pays, and that every training-free method in this paper is built to avoid.
+
+\subsection{2021--2022: foundation models and open-set benchmarks}
+Radford \emph{et al.} \cite{radford2021clip} released CLIP, a vision-language model trained to align images and text at web scale, which is the single piece of pretrained infrastructure our CSG and SCSG methods build directly on. The following year, Acsintoae \emph{et al.} \cite{acsintoae2022ubnormal} introduced UBnormal, a synthetic, pixel-annotated benchmark built specifically to allow a fair, direct comparison between one-class open-set models and fully supervised closed-set ones -- still a trained-model benchmark, but an early sign that the field was starting to take open-world generalization seriously.
+
+\subsection{2023: zero-shot anomaly detection meets CLIP, at the image level}
+2023 saw a burst of work adapting CLIP for zero-shot \emph{image} anomaly detection, mostly in industrial and medical inspection settings rather than video surveillance, but directly relevant to how we use CLIP ourselves. Jeong \emph{et al.} \cite{jeong2023winclip} proposed WinCLIP, which compares windowed image regions against compositional text prompts describing normal and defective states. Chen \emph{et al.} \cite{chen2023clipad} proposed CLIP-AD, which selects representative text features and fuses multiple feature levels through a staged dual-path design. Zhang \emph{et al.} \cite{zhang2023gpt4vad} evaluated GPT-4V directly as a zero-shot anomaly detector through a visual-question-answering interface, an early data point on how far a general-purpose, API-based multimodal model can get without any anomaly-specific adaptation. Zhou \emph{et al.} \cite{zhou2024anomalyclip} pushed the text-prompt side further with AnomalyCLIP, learning object-agnostic prompts that capture generic normality and abnormality independent of the foreground object class, later published at ICLR 2024. This same year also saw video-specific, CLIP-adapted models that remain weakly supervised rather than training-free: Wu \emph{et al.} proposed both VadCLIP \cite{wu2024vadclip}, which adapts frozen CLIP features with a dual coarse-and-fine-grained classification branch, and, separately, an open-vocabulary formulation \cite{wu2024ovvad} that uses large pretrained models to recognize anomaly categories never seen during training; both still require video-level training labels, which places them closer to our baseline's training-hungry alternatives than to the training-free methods below.
+
+\subsection{2024: training-free reasoning arrives for video}
+2024 is when training-free, reasoning-based video anomaly detection became a distinct line of work in its own right. Zanella \emph{et al.} \cite{zanella2024lavad} introduced LAVAD, which we adapt directly for our VLR method: it captions every video frame with a vision-language model, cleans noisy captions using cross-modal similarity, aggregates captions over a temporal window, and prompts a large language model to produce and refine an anomaly score, all without training on the target dataset. Zhu \emph{et al.} \cite{zhu2024doLLMs} studied a closely related question -- whether large language models genuinely understand visual anomalies -- and proposed a run-time prompt-adaptation strategy that improves zero-shot anomaly judgments without any parameter updates. Not every 2024 approach stayed training-free, however: Zhang \emph{et al.} \cite{zhang2024holmesvad} took the opposite path with Holmes-VAD, building a large instruction-tuning dataset and fine-tuning a multimodal language model specifically for explainable anomaly detection, a useful contrast showing what becomes possible once training is reintroduced, at the cost of the deployment flexibility training-free methods offer. On the CLIP-adaptation side, Cao \emph{et al.} \cite{cao2024adaclip} proposed AdaCLIP, using hybrid static-and-dynamic learnable prompts trained on auxiliary anomaly data, again a few-shot-adapted rather than a strictly training-free approach. Abdalla \emph{et al.} \cite{abdalla2024survey} published a ten-year survey and outlook on the whole field, explicitly flagging vision-language grounding as one of the most promising open directions -- the direction this paper pursues.
+
+\subsection{2025: the training-free wave broadens}
+2025 produced the largest concentration of training-free, VLM/LLM-based VAD methods to date. Ye \emph{et al.} \cite{ye2025vera} proposed VERA, which decomposes anomaly reasoning into simpler, learnable guiding questions that a frozen vision-language model answers per segment, improving both accuracy and explainability without touching model parameters. Shao \emph{et al.} \cite{shao2025eventvad} and Li \emph{et al.} \cite{li2025vadtree} both tackled the same underlying problem our VLR method addresses -- captioning and reasoning over every frame is too slow -- from a different angle, using dynamic graph or hierarchical tree structures to detect event boundaries and decide which segments are worth a full reasoning pass, rather than our fixed-size windowing. Cai \emph{et al.} \cite{cai2025hiprobevad} took a different approach again, probing a multimodal language model's intermediate hidden states directly instead of relying on its final text output, and Zheng \emph{et al.} \cite{zheng2025cerberus} focused squarely on making VLM-based reasoning fast enough for real-time use with a cascaded, two-stage design. Zou \emph{et al.} \cite{zou2025finegrained} argued that abstract anomaly prompts under-specify what a VLM should look for, and proposed structured, action-centric prompts as a fix, a finding that resonates with our own observation that VLR's per-window judgments are only as good as the caption and prompt driving them. Liu \emph{et al.} \cite{liu2025lagovad} allow a user to redefine what counts as anomalous at inference time through natural language, extending open-vocabulary detection to open-\emph{definition} detection, still under weak supervision rather than a fully training-free setting.
+
+\subsection{2026: this paper's immediate neighbors}
+Two of the three papers we build on most directly appeared in early 2026. Ahn \emph{et al.} \cite{ahn2026anyanomaly} proposed AnyAnomaly, which frames anomaly detection as visual question answering over a user-specified event, using position- and temporal-context cues so a vision-language model can reason about where and when an event occurs within a segment. Zia \emph{et al.} \cite{zia2026geometry} proposed projecting scene representations into a geometry-aware embedding space and calibrating an inference prompt at test time with an unsupervised, label-free objective, alongside a covariance-aware refinement of cross-modal alignment; our SCSG method adapts the covariance-refinement idea to an ordinary Euclidean CLIP embedding space rather than a hyperbolic one, and independently tests (and finds mixed results for) the test-time-calibration idea in Section V. Finally, Mumcu \emph{et al.} \cite{mumcu2026misframed} published a timely critical perspective, arguing that the field's recent enthusiasm for general, multi-scene, MLLM-based models has come at the cost of exactly the scene-specific, context-dependent modeling that makes an anomaly an anomaly in the first place -- a caution we take seriously, and one reason we report our own results honestly per dataset rather than as a single, aggregated claim of success.
+
+\section{Methodology}
+
+\subsection{Our Trained Baseline: A Simplified Future-Frame-Prediction Architecture}
+Before building anything training-free, we first establish what scene-specific training actually buys. We do this with our own trained implementation of a future-frame-prediction detector, deliberately stripped down from the architecture it is based on, and trained separately on each benchmark's own normal-only training split with exactly the same frame-level AUC/EER protocol used for every training-free method in this paper. The point of this exercise is not to chase a state-of-the-art trained number; it is to ask how much of the trained paradigm's advantage survives even after removing two of its most expensive components, so that the comparison in Section V reflects training's advantage in general, not one specific, heavily-engineered trained pipeline.
+
+Following Liu \emph{et al.} \cite{liu2018framepred}, we frame anomaly detection as future-frame prediction: a U-Net-style \cite{ronneberger2015unet} encoder-decoder convolutional network takes the four most recent grayscale $256\times256$ frames as input and predicts the fifth. At test time, a frame the network predicts poorly is scored as more anomalous than one it predicts well, since the network has only ever learned to predict what \emph{normal} continuations of this specific scene look like. Our architecture deliberately discards two pieces of Liu \emph{et al.}'s original design: their FlowNet-based optical-flow consistency loss, which requires running a second, separately-trained flow-estimation network at both training and inference time, and their adversarial (GAN) training, which requires a discriminator network and the extra training instability that comes with it. What remains is a single encoder-decoder network trained with nothing more than an intensity (L2) reconstruction loss and a gradient-difference loss, weighted equally, and no auxiliary network of any kind. We treat this reduced architecture as our own trained baseline variant for this paper, distinct from Liu \emph{et al.}'s full pipeline, and one of this paper's findings is exactly how much performance survives this simplification: despite discarding both the flow network and the adversarial loss, it still reaches a mean AUC of 0.848 across the three benchmarks -- comfortably ahead of every training-free method we test, including our own best one at 0.653. Each of the three benchmarks gets its own model, trained from scratch only on that benchmark's normal-only training split -- the model never sees a single frame from another dataset, and never sees any test-split frame during training.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{assets/fig11_ffp_architecture.jpeg}
+\caption{The future-frame-prediction network: a U-Net-style encoder-decoder with skip connections. Four past frames are encoded down to a bottleneck and decoded back up to a predicted next frame; the mismatch between the predicted and actual next frame becomes the anomaly score.}
+\label{fig:ffparch}
+\end{figure*}
+
+Fig. \ref{fig:ffparch} shows this architecture. The skip connections, carried over unchanged from Ronneberger \emph{et al.}'s original U-Net \cite{ronneberger2015unet}, let fine spatial detail bypass the bottleneck directly, which is what keeps the predicted frame sharp rather than blurry -- important here, since the anomaly score is exactly the pixel-level mismatch between predicted and actual frames.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/fig17_ffp_qualitative_grid.jpg}
+\caption{Real actual/predicted/error-map triples from the trained UCSD Ped2 model, at four timesteps of one representative clip spanning its normal and anomalous regions. The error map is the literal quantity the anomaly score is derived from, not a separate saliency method -- it stays low and diffuse on the normal frame and picks out moving pedestrians more strongly once the clip turns anomalous.}
+\label{fig:ffpqual}
+\end{figure}
+
+Fig. \ref{fig:ffpqual} shows this concretely on real output from the trained UCSD Ped2 model, not an illustration: the same three panels -- actual frame, predicted frame, and squared-error map -- at four points spanning the clip's normal and anomalous regions.
+
+Unlike every training-free method in this paper, this model requires a training run and a normal-footage dataset specific to the camera it is evaluated on; it cannot be pointed at a new, unseen camera without repeating both. That cost, and what it buys in return, is exactly the trade-off this paper quantifies -- and, as Section V shows in detail, even this deliberately simplified, FlowNet-free and GAN-free trained architecture still comes out well ahead of every training-free method we test on every single benchmark.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/fig12_baseline_architecture.jpeg}
+\caption{Overview of the rolling-history multi-signal pipeline, shown for two example frames. Each sampled frame is passed through four independent signal computations -- Visual, Object, Temporal, and Semantic -- fused into one composite anomaly score. The Semantic signal is the one this paper's three methods (CSG, VLR, SCSG) progressively replace.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Baseline: rolling-history multi-signal fusion}
+Our baseline system watches a video one sampled frame at a time and maintains a rolling memory of recent frames, detected objects, and anomaly scores (Fig. \ref{fig:architecture}). For each frame, it computes four signals, each answering the same question -- ``how different is this from what we have recently seen?'' -- using a different modality:
+
+\begin{itemize}
+\item \textbf{Visual}: the Euclidean distance between the current frame's ResNet-50 feature vector and the mean of the last $N$ frames' feature vectors, converted to a z-score against the recent distances' own spread and squashed through a sigmoid.
+\item \textbf{Object}: the Jensen-Shannon divergence between the distribution of object classes detected in the current frame (via a YOLO detector) and the pooled distribution over the last $N$ frames.
+\item \textbf{Temporal}: the volatility of the composite anomaly score itself over a short recent window, capturing whether the system's own output has been behaving erratically.
+\item \textbf{Semantic}: originally, a sentence embedding of a vision-language caption of the frame, compared against the embeddings of recent captions.
+\end{itemize}
+
+These four signals are combined into one composite score, either through a fixed-weight linear combination or through an adaptive, attention-style fusion in which each signal's current value is converted to a z-score against its own recent history and a softmax over these z-scores determines that frame's fusion weights, letting whichever signal is currently most ``surprising'' dominate.
+
+The semantic signal is the expensive one: producing it requires captioning every sampled frame with a vision-language model and embedding the caption, which is far too slow to run over the thousands of frames in a full benchmark test set on a single consumer GPU. Reported benchmark numbers for this style of system therefore typically drop the semantic signal altogether, fusing only the visual, object, and temporal signals. We refer to this three-signal configuration, evaluated on the full test set of each benchmark, as our \textbf{baseline}. It is the system every method in this paper is compared against.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/fig2_coldstart_motivation.jpg}
+\caption{A representative baseline score timeline. Because all three remaining signals are relative to a clip's own recent history, the composite score needs several frames to ``warm up'' and can stay flat through the true anomalous region (shaded), regardless of where it starts -- one of the concrete effects of dropping the semantic signal that motivates this paper.}
+\label{fig:coldstart}
+\end{figure}
+
+Fig. \ref{fig:coldstart} shows a concrete symptom of this gap: with only three, purely history-relative signals left, the composite score often needs several frames to build up a meaningful rolling history, and can remain flat through an entire anomalous region on short clips. A genuine semantic signal is one natural way to give the system something to react to that does not depend on history at all.
+
+\subsection{Method I: CLIP-Guided Semantic Grounding (CSG)}
+Our first method restores a semantic signal without paying the cost of live captioning. For each frame, we compute its CLIP \cite{radford2021clip} image embedding and compare it against two small, fixed banks of text prompts: a normal-scene bank (e.g. ``a person walking calmly on a sidewalk'') and an abnormal-scene bank (e.g. ``a bicycle on the pedestrian sidewalk'', ``a person fighting or struggling with another person''). The semantic score is the gap between the frame's mean cosine similarity to the abnormal bank and its mean similarity to the normal bank, passed through a fixed sigmoid to bring it onto a comparable scale to the other three signals.
+
+An earlier version of this signal instead measured how different the current frame's CLIP embedding was from a rolling history of recent frames' embeddings, directly mirroring the original caption-based semantic signal's formula. This turned out not to work: on a fixed surveillance camera, any two frames of the same background are already at least 95\% similar in CLIP embedding space, so the resulting signal had almost no usable range and performed only slightly better than chance on its own. Comparing against a fixed bank of text prompts instead of a rolling image history is the change that made the signal genuinely informative, and it has a second useful property: because it does not depend on any history at all, it produces a meaningful value from the very first frame of a clip, making it naturally immune to the cold-start problem that affects the other three, history-relative signals on short clips.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.99\linewidth]{assets/fig13_csg_pipeline.jpeg}
+\caption{CSG's scoring pipeline. A test frame and two fixed text-prompt banks are both encoded by CLIP; the gap between the frame's mean similarity to the abnormal and normal banks, squashed to $[0,1]$, becomes the semantic score. No history of any kind is used.}
+\label{fig:csgpipeline}
+\end{figure}
+
+Fig. \ref{fig:csgpipeline} lays out this pipeline end to end. Fig. \ref{fig:signals} shows all four signals plotted together on one clip: different signals dominate at different moments, which is the whole reason fusing several independent signals works better than relying on any one of them.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/fig4_csg_signal_contributions.jpg}
+\caption{Raw per-signal values across one test clip. Different signals dominate at different moments, illustrating why fusing multiple independent signals -- rather than relying on any single one -- is central to this design.}
+\label{fig:signals}
+\end{figure}
+
+\subsection{Method II: Vision-Language Reasoning (VLR)}
+CSG's judgment is coarse: a handful of generic text prompts cannot capture everything an actual scene description and a reasoning step over it could. Our second method restores genuine vision-language captioning and language-model reasoning, adapting the approach of LAVAD \cite{zanella2024lavad} to make it tractable at full-benchmark scale on a single consumer GPU.
+
+Captioning and judging every individual frame is not affordable: a vision-language model and a language model together do not fit in the memory of a single consumer-grade GPU, so serving both requires swapping one out of memory whenever the other is needed, and doing this on every frame makes full-test-set evaluation impractical. We instead aggregate frames into short temporal windows. For each window, a single representative frame is captioned by a vision-language model, and that caption -- together with the objects detected across the window -- is passed to a language model with a structured prompt asking it to rate how anomalous the described scene is, on a scale from 0 to 1. The resulting judgment is broadcast to every frame in the window. To make this efficient on hardware that cannot hold both models simultaneously, all of a video's captions are generated first, while the vision-language model stays resident, and all of the corresponding judgments are produced afterward, while the language model stays resident -- rather than swapping between the two models on every single window.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.99\linewidth]{assets/fig14_vlr_pipeline.jpeg}
+\caption{VLR's two-phase pipeline. All captions for a video are generated first while the vision-language model stays resident (captioning phase); all judgments are then produced while the language model stays resident (judgment phase). This avoids reloading either model on every window.}
+\label{fig:vlrpipeline}
+\end{figure}
+
+Fig. \ref{fig:vlrpipeline} shows this two-phase structure, and Fig. \ref{fig:qualgrid} shows it applied to a real clip.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{assets/fig9_qualitative_grid.jpg}
+\caption{Six frames from one representative clip, each with YOLO object detections overlaid and its actual VLR caption underneath. The captions track the scene in plain language across the normal-to-anomalous transition, giving VLR's judgments a human-readable trail that CSG and SCSG do not provide.}
+\label{fig:qualgrid}
+\end{figure*}
+
+Fig. \ref{fig:qualgrid} shows this concretely on six frames from one clip, spanning its normal and anomalous portions: the YOLO boxes and the vision-language captions underneath both come directly from what our pipeline actually produced for that frame, not a cherry-picked illustration. This is VLR's real advantage over CSG and SCSG -- every judgment comes with a sentence a person can read and check.
+
+\subsection{Method III: Statistically-Calibrated Semantic Grounding (SCSG)}
+CSG reduces each frame to a single number: the gap between two mean similarities. This discards information, since different abnormal-scene prompts may respond very differently to different kinds of anomalies. Our third method keeps the full vector of per-prompt similarities -- one value per normal or abnormal prompt -- and measures how unusual a frame's similarity profile is using a Mahalanobis distance from a reference distribution, rather than reducing everything to one scalar gap. Because the reference distribution has few samples relative to its dimensionality, we regularize its covariance with a shrinkage estimator, blending the sample covariance with a scaled identity matrix.
+
+The choice of reference distribution matters more than it might first appear. Our first attempt built the reference from each clip's own recent history of similarity profiles, exactly the same rolling-history idea the original semantic signal used. This reintroduces the very problem CSG was designed to avoid: on a clip that is already anomalous from early on, which is common in these benchmarks, the clip's own recent history \emph{is} anomalous behavior, so ``unusual relative to recent history'' starts flagging the normal segments instead. In one representative case, this collapsed a clip's composite anomaly score from an AUC of 0.77 down to 0.35. The fix is to build the reference distribution once per dataset from a sample of labeled-normal training-split frames, which these benchmarks provide, rather than from anything computed at test time. This restores CSG's original advantage of not needing any test-time history at all, while still gaining the benefit of a proper multivariate distance in place of a single scalar gap.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.99\linewidth]{assets/fig15_scsg_pipeline.jpeg}
+\caption{SCSG's scoring pipeline. A fixed reference distribution is built once, offline, from the normal-only training split (top); at test time, a frame's similarity profile is compared against this fixed reference via a shrinkage-regularized Mahalanobis distance (bottom), with no test-time history involved.}
+\label{fig:scsgpipeline}
+\end{figure}
+
+Fig. \ref{fig:scsgpipeline} separates these two stages visually: the top, dashed-border panel is built once per dataset and never touched again; the bottom panel runs independently on every test frame.
+
+We additionally investigated an unsupervised, per-clip test-time score calibration, inspired by \cite{zia2026geometry}, in which each clip's own score distribution is recentered around its natural bimodal split point, found without using any labels. We report this as an ablation rather than folding it into our headline numbers: it measurably \emph{hurts} accuracy on two of our three benchmarks and helps on the third, a genuine and, to our knowledge, previously unreported finding about when this kind of calibration is and is not appropriate, discussed further in Section V.
+
+\section{Experimental Setup}
+
+\subsection{Datasets}
+We evaluate on three standard, publicly available VAD benchmarks. \textbf{UCSD Ped1} and \textbf{UCSD Ped2} \cite{mahadevan2010mppca} are static-camera recordings of a pedestrian walkway, with anomalies consisting of non-pedestrian objects and behaviors such as bicycles, vehicles, and people on the grass; ground truth is shipped as pixel-level masks, which we collapse to a frame-level binary label. \textbf{CUHK Avenue} \cite{lu2013avenue} is a campus walkway dataset with running, loitering, and object-throwing anomalies, with ground truth shipped as per-frame pixel masks in a different file format that we parse separately. All three datasets provide a normal-only training split. Our trained future-frame-prediction model (Section III-A) trains on this split in the conventional sense, with backpropagation and multiple epochs; SCSG (Section III-E) uses it only to build a fixed reference distribution, with no gradient-based training at all; the baseline, CSG, and VLR do not touch it in any way. This distinction matters throughout Section V, since it means only one of the five systems we evaluate ever performs conventional training on the target scene.
+
+\subsection{Evaluation protocol}
+We report frame-level area under the ROC curve (AUC) and equal error rate (EER), computed by concatenating scores and labels across every ground-truth-labeled test clip in a dataset. Unless otherwise noted, every number in this paper is a full-test-set result: every frame of every labeled clip, with no sampling. This matters because a small, hand-picked sample of clips can look substantially better or worse than the full test set, and we want our reported numbers to reflect genuine full-scale performance rather than a favorable sample. The trained model and every training-free method are scored with exactly the same AUC/EER implementation, so Section V's gap numbers reflect a genuine difference in detection quality rather than an artifact of different evaluation code.
+
+\subsection{Implementation details}
+Visual features use an ImageNet-pretrained ResNet-50 \cite{he2016resnet} with its final classification layer removed. Object detection uses a YOLOv11 model, in the same general-purpose detector-backbone family surveyed for robotic perception in \cite{ge2022objectdetection, uddin2022facedetection}. CLIP embeddings, for both CSG and SCSG, use a ViT-B/32 CLIP model. For VLR, frame captioning uses \texttt{llama3.2-vision} and window-level anomaly judgment uses \texttt{llama3:8b}, both served locally through Ollama; because the two do not fit in GPU memory at the same time, we caption an entire video first while the vision-language model stays resident, then judge all of its windows afterward while the language model stays resident, rather than swapping models on every window. Static fusion uses fixed weights across the four signals; adaptive fusion reweights them per frame as described in Section III-B. We report whichever fusion strategy performed best for each method, and note that static fusion was consistently the stronger choice for all three of our proposed training-free methods, since adaptive fusion's weighting scheme was originally tuned around the three-signal baseline and does not automatically benefit from these new, largely history-independent signals.
+
+\subsection{Training and inference hardware}
+Every system in this paper, trained and training-free alike, runs on a single consumer-grade NVIDIA GeForce RTX 3060 with 12GB of memory -- deliberately, so that the comparison in Section V reflects a genuine accuracy difference between the two paradigms rather than one side simply having access to more compute. This kind of single-device constraint is a familiar one in applied vision deployments more broadly, where object detectors are routinely benchmarked across modest, embedded, or otherwise resource-limited processors rather than data-center hardware \cite{zarei2023indooruav}. The future-frame-prediction model (Section III-A) is a $\sim$7.7M-parameter U-Net-style network with 4 input channels (the previous 4 grayscale frames) and 1 output channel, trained with the Adam optimizer at a learning rate of $2\times10^{-4}$, batch size 8, images resized to $256\times256$, and an intensity-to-gradient loss weighting of 1:1. Each dataset is trained as a separate model, for a number of epochs chosen per dataset by monitoring validation reconstruction loss: 15 epochs for UCSD Ped1, 25 for UCSD Ped2, and 8 for CUHK Avenue. Training all three models end to end takes under two hours combined on this hardware. By contrast, none of our four training-free systems (baseline, CSG, VLR, SCSG) involve any gradient-based training step at all; their only per-dataset cost is inference-time computation over the test split (and, for SCSG, a single forward pass over a small reference sample from the training split to build its reference distribution, described in Section III-E).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.99\linewidth]{assets/fig16_tech_stack.jpeg}
+\caption{The software and hardware stack underlying every system in this paper. All vision models (YOLOv11, CLIP, ResNet-50) and the local LLM serving stack (Ollama running \texttt{llama3.2-vision} and \texttt{llama3:8b}) sit on the same PyTorch/RTX 3060 foundation.}
+\label{fig:techstack}
+\end{figure}
+
+Fig. \ref{fig:techstack} summarizes this stack. Every model shown -- both the vision models used across all five systems and the two Ollama-served language models used specifically by VLR -- runs on the same single GPU, sharing its 12GB of memory rather than being distributed across multiple devices.
+
+\section{Results and Discussion}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/fig8_method_comparison.jpg}
+\caption{Frame-level AUC for the trained future-frame-prediction model, the training-free baseline, and our three proposed training-free methods, on the full test set of each benchmark. The trained model leads on every dataset; among training-free methods, CSG alone already closes most of the gap to our best method.}
+\label{fig:comparison}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Frame-Level AUC by Method and Dataset (Full Test Sets)}
+\label{tab:auc}
+\begin{tabular}{lccc}
+\toprule
+Method & UCSD Ped1 & UCSD Ped2 & CUHK Avenue \\
+\midrule
+\textit{Trained (FFP, ours)} & \textit{0.715} & \textit{0.966} & \textit{0.863} \\
+\midrule
+Baseline & 0.620 & 0.531 & 0.550 \\
+CSG (ours) & 0.538 & 0.702 & 0.632 \\
+VLR (ours) & 0.546 & 0.663 & 0.548 \\
+SCSG (ours) & \textbf{0.636} & \textbf{0.722} & 0.600 \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\raggedright\footnotesize Trained (FFP, ours) is our own simplified future-frame-prediction architecture (Section III-A) and the only system in this table trained on target-scene footage; it is reported as an upper-bound reference point, not a training-free result.
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Frame-Level EER by Method and Dataset (Full Test Sets)}
+\label{tab:eer}
+\begin{tabular}{lccc}
+\toprule
+Method & UCSD Ped1 & UCSD Ped2 & CUHK Avenue \\
+\midrule
+\textit{Trained (FFP, ours)} & \textit{0.337} & \textit{0.096} & \textit{0.203} \\
+\midrule
+CSG (ours) & 0.455 & 0.394 & 0.407 \\
+VLR (ours) & 0.465 & 0.392 & 0.463 \\
+SCSG (ours) & 0.395 & 0.353 & 0.437 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table \ref{tab:auc} and Fig. \ref{fig:comparison} summarize our main AUC results, now complete on all three benchmarks for every method; Table \ref{tab:eer} reports EER, again with the trained model shown for reference. The trained model leads on every single dataset, most dramatically on UCSD Ped2 (0.966 vs. any training-free method's at most 0.722), giving a mean AUC of 0.848 across all three benchmarks. Among training-free systems, mean AUC across all three benchmarks rises from 0.567 for the baseline to 0.624 for CSG, dips slightly to 0.586 for VLR, and reaches 0.653 for SCSG, our best method. That leaves a 0.281-point mean-AUC gap between the untouched baseline and the trained model, and a 0.195-point gap still remaining once our best training-free method, SCSG, is applied -- meaning the CSG-to-VLR-to-SCSG progression closes roughly 31\% of the original gap, entirely without training on a single target-scene frame.
+
+\subsection{The trained model sets a high bar, and training-free starts far behind it}
+Before discussing what our three training-free methods add, it is worth being direct about where they start from. On UCSD Ped2 in particular, the trained model reaches an AUC of 0.966 -- a near-ceiling result that no training-free system in this paper, or to our knowledge in the published literature at comparable full-test-set scale, approaches. The gap is smaller but still substantial on UCSD Ped1 (0.715 vs. SCSG's 0.636) and CUHK Avenue (0.863 vs. SCSG's 0.600). This is not a surprising result on its own -- a model trained on a scene's own normal footage has an inherent advantage over one that has never seen that scene -- but having it as a measured number, on the same evaluation code, on the same three benchmarks, turns ``training helps'' from an assumption into a quantified, dataset-by-dataset fact that the rest of this section tries to explain and partially close.
+
+\subsection{Trained model results in detail}
+The headline AUC/EER numbers in Table \ref{tab:auc} compress a much richer picture, which we unpack here since the trained model is the reference point the rest of this section measures against.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{assets/fig18_ffp_roc_grid.jpg}
+\caption{Frame-level ROC curves for the trained future-frame-prediction model, one panel per benchmark (smoothed, $\sigma=3$, scores; Table \ref{tab:auc}'s headline AUC uses whichever of raw or smoothed scores is best per dataset, so the Ped1 panel here reads 0.714 rather than the table's 0.715). All three sit far above chance, and Ped2 is close to the top-left corner that a perfect detector would reach.}
+\label{fig:ffproc}
+\end{figure*}
+
+Fig. \ref{fig:ffproc} shows the trained model's ROC curve on each benchmark. The shape difference between panels is itself informative: Ped2's curve rises almost vertically before bending over, the signature of a detector that is right almost all the time; Ped1's curve is far closer to a straight diagonal climb, the signature of a detector that is only weakly better than chance over much of its operating range.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{assets/fig19_ffp_score_distribution_grid.jpg}
+\caption{Distribution of the trained model's anomaly score over every labeled test frame, split by ground-truth label, one panel per benchmark. Ped2's two distributions are almost entirely separated, matching its near-ceiling AUC; Ped1's distributions overlap heavily in the low-score region, matching its comparatively weak AUC among the three benchmarks -- this is the same three-way spread visible in Fig. \ref{fig:ffproc}, now shown at the level of individual frame scores rather than a summary curve.}
+\label{fig:ffpdist}
+\end{figure*}
+
+Fig. \ref{fig:ffpdist} makes the same point at the level of individual scores rather than a summary curve: on Ped2, the normal-frame scores concentrate tightly below 0.2 while anomalous-frame scores spread broadly above it, with almost no shared mass; on Ped1, the two distributions sit almost on top of each other below score 0.3, which is exactly the region a threshold-based detector has to work in, explaining why Ped1 is the one benchmark where SCSG (0.636) closes much of the distance to the trained model (0.715) rather than being left far behind, as happens on Ped2.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/fig20_ffp_training_curves_grid.jpg}
+\caption{Training loss and train-set PSNR vs. epoch for each benchmark. Loss flattens and PSNR growth slows well before the final epoch on all three datasets, which is what we used to choose each dataset's epoch count (Section IV-D) rather than fixing one epoch count for all three.}
+\label{fig:ffptraining}
+\end{figure}
+
+Fig. \ref{fig:ffptraining} shows why the three datasets were trained for different numbers of epochs (15, 25, and 8, for Ped1, Ped2, and Avenue respectively): in every case, training loss and train-set PSNR are still improving but with clearly diminishing returns by the final epoch, and extending training further buys progressively less: Avenue's shorter clip count converges in fewer epochs, while Ped2 continues to improve marginally out to epoch 25.
+
+\subsection{CSG closes most of the training-free gap by itself}
+The single largest jump in this paper comes from CSG, our simplest and cheapest method: +17.1 AUC points on UCSD Ped2 over the baseline, and a smaller but real gain on CUHK Avenue. This is a useful finding in its own right. It suggests that the biggest problem with dropping the semantic signal at benchmark scale was not the lack of a sophisticated reasoning step, but the lack of \emph{any} semantic grounding at all. A cheap, zero-shot text-image alignment score, costing nothing beyond a single CLIP forward pass per frame, recovers most of the available improvement.
+
+\subsection{SCSG's refinement is a real, if smaller, further gain}
+SCSG improves on CSG on both UCSD datasets (Ped1: +9.8 points; Ped2: +2.0 points), confirming that treating the semantic signal as a proper multivariate distance rather than a single scalar gap captures real additional information. Fig. \ref{fig:scsgroc} shows the resulting ROC curves across all three benchmarks.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/fig7_scsg_roc.jpg}
+\caption{Frame-level ROC curves for SCSG, our best-performing method, on all three benchmarks.}
+\label{fig:scsgroc}
+\end{figure}
+
+On CUHK Avenue, SCSG's default (uncalibrated) configuration is 3.2 points below CSG, though the calibrated variant of SCSG reaches 0.658 on this same dataset, above CSG's 0.632. We deliberately do not use this calibrated number as our headline result, because our own ablation shows that per-clip calibration is not a uniform win: it also measurably hurts both UCSD datasets, dropping Ped2's AUC from 0.722 to 0.488 in the calibrated setting (Fig. \ref{fig:calibration}). We believe this happens because our composite score already has a meaningful absolute scale that is comparable \emph{across} clips, since it is built from a fixed prompt bank and consistent thresholds, unlike, for instance, reconstruction-error scores in trained methods, where per-clip normalization is standard practice precisely because the raw error scale is clip-specific. Forcing every clip onto its own $[0,1]$ range destroys this cross-clip comparability more often than it helps. Whether this asymmetry is explained by Avenue's much longer clips, which give a per-clip calibration step more data to work with, is a question we leave open.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{assets/fig10_annotated_timeline.jpg}
+\caption{SCSG's composite score on a clip that is anomalous almost from its very first frame, with callouts at the clip's start (red), the point where the score recovers after warm-up (red), and a frame from the short normal segment at the end (blue). The score starts artificially low exactly because there is not yet any rolling history to compare against, then climbs once a few frames of history accumulate -- the cold-start effect motivated in Fig. \ref{fig:coldstart} is still visible even in our best method, just less severe than in the baseline.}
+\label{fig:timeline}
+\end{figure*}
+
+Fig. \ref{fig:timeline} makes this last point concrete on a single clip that is labeled anomalous almost from frame one. SCSG's score starts low at the very first frame, for the same structural reason the baseline does in Fig. \ref{fig:coldstart}: with no history yet to compare against, there is nothing for a history-relative signal to react to. The score climbs within about fifteen frames as a short rolling history accumulates, stays elevated through the rest of the anomalous segment, and drops during the clip's brief normal tail at the end. CSG's history-independent design (Section III-C) is one way to avoid this delay for the semantic signal specifically; the visual and object signals in our fusion remain history-relative and still show it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/fig6_scsg_calibration_effect.jpg}
+\caption{Effect of per-clip test-time score calibration on one representative clip's raw composite score. The recentering that calibration performs can help or hurt depending on the dataset, which is why we report it as an ablation rather than folding it into our headline numbers.}
+\label{fig:calibration}
+\end{figure}
+
+\subsection{VLR: a heavier signal that does not uniformly win}
+VLR uses by far the richest per-window information of our three methods: an actual natural-language description of the scene and an explicit reasoning step over it. Despite this, across all three benchmarks, VLR trails SCSG, and only narrowly edges out CSG on UCSD Ped1 (0.546 vs. 0.538); on UCSD Ped2 and CUHK Avenue it falls behind CSG as well. We see two likely reasons. First, broadcasting one window-level judgment across every frame in the window trades away exactly the frame-level precision that a benchmark's frame-level AUC metric rewards; a short anomaly that starts and ends inside a single window is judged the same as if it lasted the whole window. Second, asking a general-purpose language model to output a single anomaly score from a short caption is a considerably less constrained task than a focused similarity computation against a fixed prompt bank, and we observed the expected variance that comes with that: some captions are vague enough that the downstream score is only weakly tied to the actual scene content. VLR's real strength, which a single AUC number does not capture, is interpretability: every judgment comes with an actual sentence a person can read and check, which neither CSG nor SCSG provides. We view this as a genuine trade-off between accuracy and explainability rather than a failed method, and a natural target for future refinement, for instance by scoring at a finer temporal grain or by having the language model justify low-confidence judgments for human review. This kind of trade-off between a heavier, more thorough computation and a lighter, more practical one is not unique to anomaly detection either -- it recurs, for instance, in balancing computational efficiency against path-planning optimality for autonomous ground vehicles \cite{moshayedi2025agvpath}, where the more exhaustive option is not automatically the one worth deploying.
+
+
+\subsection{Why training-free still loses?}
+Having quantified the gap at 0.281 mean-AUC points, and closed 31\% of it without any target-scene training, it is worth being concrete about where the remaining 0.195 points most likely comes from, rather than leaving ``training helps'' as an unexplained residual. We see three specific, non-mutually-exclusive causes. First, and most directly supported by our own numbers, the trained model's advantage is largest exactly where anomalies are visually subtle and scene-specific -- UCSD Ped2's anomalies (bicycles, carts, and vehicles on a walkway with a highly consistent, low-clutter background) are exactly the kind of narrow, repeatable deviation a model trained on that specific background can learn to flag with very high precision, while a general-purpose vision-language model has no reason to know that \emph{this particular walkway} never sees wheeled vehicles. Second, our training-free methods all still operate at the level of a whole frame or a whole window; the trained model's pixel-level prediction error is a much finer-grained signal, sensitive to exactly which region of the frame looks wrong, not just whether the frame as a whole looks unusual. Third, and most speculatively, general-purpose vision-language models are trained to describe what is \emph{plausible} across an enormous variety of scenes, which can work against detecting an anomaly that is only unusual \emph{relative to one specific, narrow scene}; a bicycle is unremarkable to a captioning model in general, even on a pedestrian walkway where it is the exact thing a scene-specific detector should flag. This last point closely echoes a critical argument made concurrently by Mumcu \emph{et al.} \cite{mumcu2026misframed}, who argue that the field's recent enthusiasm for general, multi-scene, MLLM-based anomaly models has come at the cost of the scene-specific, context-dependent modeling that makes an anomaly an anomaly in the first place; our measured 0.281-point gap is, in effect, a concrete number attached to the concern they raise in the abstract. We see this not as a reason to abandon training-free methods, but as a roadmap: the reasoning above suggests that combining a training-free system's zero-deployment-cost semantic grounding with even a small amount of scene-specific calibration -- far short of full retraining -- is a more promising direction than trying to close the rest of the gap with a still more capable, but still fundamentally scene-agnostic, vision-language model.
+
+\subsection{Summary: how much of the gap does training-free close?}
+Table \ref{tab:gap} closes the loop on this section by putting the trained model, the untouched baseline, and our best training-free method (SCSG) side by side for each dataset, alongside the fraction of the baseline-to-trained gap that SCSG recovers. The pattern is uneven in an informative way: SCSG closes under a fifth of the gap on UCSD Ped1 and CUHK Avenue, but nearly half of it on UCSD Ped2 -- consistent with Section V-A's finding that Ped2 is where the trained model's advantage is largest in absolute terms \emph{and} where a cheap semantic signal has the most room to help, since Ped2's anomalies are visually distinctive enough that both a trained detector and a zero-shot one can pick them up, just to very different degrees.
+
+\begin{table}[t]
+\centering
+\caption{Summary: Trained vs. Best Training-Free (SCSG), Frame-Level AUC}
+\label{tab:gap}
+\begin{tabular}{lcccc}
+\toprule
+Dataset & Trained (ours) & Baseline & SCSG (ours) & Gap closed \\
+\midrule
+UCSD Ped1 & 0.715 & 0.620 & 0.636 & 16.8\% \\
+UCSD Ped2 & 0.966 & 0.531 & 0.722 & 43.9\% \\
+CUHK Avenue & 0.863 & 0.550 & 0.600 & 16.0\% \\
+\midrule
+Mean & 0.848 & 0.567 & 0.653 & 30.6\% \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\raggedright\footnotesize ``Gap closed'' is the fraction of the baseline-to-trained AUC gap recovered by SCSG: (SCSG $-$ Baseline) / (Trained $-$ Baseline). See Table \ref{tab:auc} for all four training-free methods individually and Table \ref{tab:eer} for the corresponding EER figures.
+\end{table}
+
+\section{Conclusion}
+We set out to answer two specific, practical questions: how much does scene-specific training actually buy a video anomaly detector, and how much of that advantage can a training-free system claw back without ever training on the target scene? Training our own simplified future-frame-prediction architecture -- Liu \emph{et al.}'s design with the FlowNet consistency loss and adversarial training both removed -- separately on each of three benchmarks' own normal footage reaches a mean frame-level AUC of 0.848; a training-free system with no semantic signal at all reaches only 0.567, a 0.281-point gap. We found that even the simplest fix to the training-free side -- comparing each frame's CLIP embedding against a small, fixed bank of normal and abnormal text prompts -- already recovers most of the available training-free improvement, that refining this signal into a proper statistical distance against a fixed reference distribution adds a further, real gain, and that a heavier, more interpretable captioning-and-reasoning signal is a genuine trade-off rather than a strict improvement at current settings. Altogether, our best training-free method raises mean frame-level AUC to 0.653, closing roughly 31\% of the gap to the trained model, entirely without training on a single target-scene frame.
+
+The headline conclusion of this paper is unambiguous: trained models still win. Even stripped of its optical-flow network and adversarial training, our trained baseline outperforms every training-free method we test, on every one of the three benchmarks, by a wide margin on two of them. Vision-language grounding is a genuine, measurable improvement over a training-free system with no semantic signal at all, and it closes a real fraction of the gap to a trained model -- but it does not erase the advantage that comes from actually training on the target scene, and nothing in our results suggests that simply adding a more capable vision-language model would erase it either. The remaining gap is concentrated exactly where anomalies are narrow, scene-specific, and visually subtle -- UCSD Ped2 above all -- which points to scene-specific calibration, not a still more general vision-language model, as the more promising next step. We see two natural next steps: combining our three training-free signals into one ensemble rather than treating them as separate methods, and testing whether a small amount of scene-specific calibration, far cheaper than full retraining, can close more of the remaining 0.195-point gap.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

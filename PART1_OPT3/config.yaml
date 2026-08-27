@@ -1,0 +1,20 @@
+# Part 1, Optimization 3 hyperparameters.
+opt1_variant: clip_only        # which PART1_OPT1 config.yaml variant to build on
+
+# Mahalanobis-refined CLIP cross-modal alignment (see opt3_scorer.py's module
+# docstring). maha_shrinkage blends the 13-dim prompt-similarity sample covariance
+# with a diagonal (average-variance) matrix so it stays invertible with few samples.
+# maha_reference_frames: how many Train-split frames (known-normal by construction)
+# to sample when building the fixed normal-reference distribution -- a one-time,
+# per-dataset cost, cached to disk (cache/normal_reference_<dataset>.json).
+maha_shrinkage: 0.3
+maha_reference_frames: 60
+
+# Per-clip Otsu test-time score calibration (see opt3_scorer.py's module docstring).
+# Higher sharpness = more aggressive push toward 0/1 around each clip's own
+# unsupervised bimodal split point. calibration_separability_threshold guards against
+# clips with no real bimodal structure (e.g. 100%-anomalous clips, common in these
+# benchmarks) -- below this Otsu separability score, calibration is skipped for that
+# clip and its raw scores pass through unchanged.
+calibration_sharpness: 8.0
+calibration_separability_threshold: 0.3

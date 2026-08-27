@@ -1,0 +1,77 @@
+{
+  "generated_at": "2026-07-02T19:03:14.039026",
+  "results": [
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "static",
+      "mode": "fast",
+      "auc": 0.529,
+      "eer": 0.452,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "adaptive",
+      "mode": "fast",
+      "auc": 0.558,
+      "eer": 0.478,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "static",
+      "mode": "fast",
+      "auc": 0.347,
+      "eer": 0.612,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "adaptive",
+      "mode": "fast",
+      "auc": 0.438,
+      "eer": 0.579,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "static",
+      "mode": "fast",
+      "auc": 0.55,
+      "eer": 0.458,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "adaptive",
+      "mode": "fast",
+      "auc": 0.485,
+      "eer": 0.513,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    }
+  ],
+  "literature_baselines": {
+    "ucsd_ped1": {
+      "MPPCA (Mahadevan et al. 2010)": 68.4,
+      "MDT (Mahadevan et al. 2010)": 81.8,
+      "Frame-Pred (Liu et al. 2018)": 83.1
+    },
+    "ucsd_ped2": {
+      "MPPCA (Mahadevan et al. 2010)": 69.3,
+      "MDT (Mahadevan et al. 2010)": 82.9,
+      "Frame-Pred (Liu et al. 2018)": 95.4,
+      "MNAD-Pred (Park et al. 2020)": 97.0
+    },
+    "avenue": {
+      "Frame-Pred (Liu et al. 2018)": 85.1,
+      "MNAD-Pred (Park et al. 2020)": 88.5
+    }
+  },
+  "note": "Recovered from run log after a display()-in-non-Jupyter crash in the notebook->script conversion prevented the automatic save; the AUC/EER computation itself completed successfully and these values are copied verbatim from that run's printed output."
+}

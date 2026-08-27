@@ -1,0 +1,40 @@
+{
+  "generated_at": "2026-07-01T18:45:05.439732",
+  "results": [
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "static",
+      "mode": "fast",
+      "auc": 0.5512148395120531,
+      "eer": 0.4430261173295229,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "adaptive",
+      "mode": "fast",
+      "auc": 0.5347400174644756,
+      "eer": 0.48564737635945066,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    }
+  ],
+  "literature_baselines": {
+    "ucsd_ped1": {
+      "MPPCA (Mahadevan et al. 2010)": 68.4,
+      "MDT (Mahadevan et al. 2010)": 81.8,
+      "Frame-Pred (Liu et al. 2018)": 83.1
+    },
+    "ucsd_ped2": {
+      "MPPCA (Mahadevan et al. 2010)": 69.3,
+      "MDT (Mahadevan et al. 2010)": 82.9,
+      "Frame-Pred (Liu et al. 2018)": 95.4,
+      "MNAD-Pred (Park et al. 2020)": 97.0
+    },
+    "avenue": {
+      "Frame-Pred (Liu et al. 2018)": 85.1,
+      "MNAD-Pred (Park et al. 2020)": 88.5
+    }
+  }
+}

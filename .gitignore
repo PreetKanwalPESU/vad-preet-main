@@ -1,0 +1,32 @@
+data/
+reports/
+*.pt
+*.pth
+*.bin
+*.safetensors
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Secrets / local env config
+.env
+*.env.local
+hf_token.txt
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+
+# HuggingFace / torch / ultralytics local caches, if ever pointed inside the repo
+.cache/
+runs/
+
+# Claude Code local machine state (not shared project config)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock

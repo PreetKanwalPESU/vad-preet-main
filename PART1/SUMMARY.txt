@@ -1,0 +1,63 @@
+VAD-SATISH: Progress Summary
+
+WHAT HAS BEEN DONE: Starting from a single-notebook prototype implementing the design
+proposal (docs/Multi_Modal_Video_Anomaly_Detection.pdf), this project now has a full
+supporting vad/ package and a much stronger evaluation story. Datasets (UCSD Ped1/Ped2,
+CUHK Avenue) auto-download with ground-truth parsing and resilient fallbacks. Two novel
+scoring mechanisms were added: adaptive attention fusion (softmax-weighted, replacing
+the fixed 0.30/0.35/0.25/0.10 weights) and ablatable real-time context re-validation.
+A rigorous frame-level AUC/EER benchmark now runs against standard, pixel-mask ground
+truth across all three datasets, with literature baselines for context. A full
+publication-quality figure gallery was built (ROC curves, score timelines, Grad-CAM
+attribution, ResNet feature maps, YOLO detections, an interactive 3D embedding view),
+plus an Optuna hyperparameter search that improved mean AUC from 0.492 to 0.523. A
+gap analysis against the original proposal found and closed two real omissions: an
+optical flow motion module (Farneback, feeding the LLM's reasoning prompt as designed)
+and a multi-VLM comparison, ultimately implemented via Ollama (BLIP + llama3.2-vision)
+after the raw-transformers path (Phi-3-Vision, LLaVA-Next) hit compatibility and
+hardware-size walls on the local 6GB GPU.
+
+UPDATE (this round): the pipeline was actually broken end-to-end on the target 12GB-GPU
+hardware -- CUDA OOM on load, every LLaVA-Next caption silently failing (a transformers-
+version processor argument-order mismatch), and the reasoning model 404ing (never pulled
+on the target Ollama server). All three are fixed (vad/hardware.py hardware-aware
+quantization, explicit images=/text= keywords, centralized DEFAULT_REASONING_MODEL), and
+the full live pipeline (LLaVA caption + YOLO + optical flow + LLM classification +
+adaptive fusion + context re-validation) now runs end-to-end without errors, verified on
+a full Avenue clip. Ollama/GPU memory coordination (vad/ollama_utils.py) was also needed
+since OLLAMA_HOST commonly points at the same machine, not a separate box.
+
+A third novelty was added and ablated: cold-start mitigation (vad/evaluate.py,
+vad/analyzer.py) removes the arbitrary 3-5-frame "warm-up" gate that suppressed early
+scoring on short clips -- exactly the mechanism previously blamed for UCSD Ped2's
+below-baseline "fast" mode performance. Combined with hyperparameters re-tuned against
+the updated scorer, this moves Ped2 from below-chance AUC (0.347) to clearly above
+chance (0.531), and the sampled "full" mode (LLaVA+LLM signal, previously never run) now
+shows a much larger win on Ped2 specifically (AUC 0.645) -- real evidence the semantic/
+LLM-reasoning signal captures anomalies the CNN-embedding-only signals miss, though not
+universally (fast mode edges out full mode on Ped1; Avenue's much longer clips benefit
+least from cold-start mitigation). Full ablation in METHODOLOGY.md section 12 and
+results/RESULTS.md. YAML profiles (configs/profiles.yaml) now let model size/quantization
+and tuned hyperparameters be picked explicitly (local 12GB card vs. Colab T4 vs. A100 vs.
+low-resource) instead of only auto-detecting.
+
+WHAT IS LEFT TO DO: The architecture ablation from the proposal (A_base / A_without-motion
+/ A_without-objects / A_vlm-only, comparing inference time and caption quality per
+module combination) is not yet implemented -- the motion and VLM modules added in an
+earlier round would serve as the toggle points. The NWPU Campus Dataset, which is the
+proposal's own primary evaluation benchmark, is still not downloaded (76.6GB, no
+scriptable endpoint, so it needs a manual one-time download; a placeholder function is
+already in place to pick it up once present). Full multi-VLM captioning would benefit
+from re-running on a larger GPU or faster connection to get real Phi-3-Vision and
+LLaVA-Next numbers rather than the Ollama-only comparison currently reported. The
+adaptive-fusion / cold-start-mitigation interaction (helps together, but cold-start
+mitigation alone can hurt static fusion) is reported but not further decomposed. The
+sampled "full mode" numbers (80/72/80 frames) carry real sampling variance -- a larger
+sample, or a full-test-set run given enough Ollama-host time, would tighten them.
+
+Overall the project has moved from "single notebook with placeholder dataset code" to a
+documented, tested, reproducible pipeline with real measured results, real figures, a
+working end-to-end live demo, and an honest accounting (in METHODOLOGY.md) of what
+works, what's mixed, and what's still open -- which is close to what a Q1 submission
+needs, but the ablation study, the proposal's own dataset, and a stronger multi-VLM
+comparison remain before the paper's original claims are fully reproduced and extended.

@@ -1,0 +1,114 @@
+{
+  "generated_at": "2026-07-03T03:50:05.138834",
+  "method": "Part 1 Opt3: Opt1 signals + Mahalanobis-refined CLIP alignment + per-clip Otsu test-time score calibration",
+  "results": [
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "static",
+      "calibrated": false,
+      "auc": 0.6357958244026355,
+      "eer": 0.3949564711174618,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "static",
+      "calibrated": true,
+      "auc": 0.5125379058505993,
+      "eer": 0.47263369585351006,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "adaptive",
+      "calibrated": false,
+      "auc": 0.5597787833081951,
+      "eer": 0.45603979783546345,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "adaptive",
+      "calibrated": true,
+      "auc": 0.5716234023973963,
+      "eer": 0.4524595803233574,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "static",
+      "calibrated": false,
+      "auc": 0.721772246955962,
+      "eer": 0.35337325001340986,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "static",
+      "calibrated": true,
+      "auc": 0.48816579949578937,
+      "eer": 0.5028982057608755,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "adaptive",
+      "calibrated": false,
+      "auc": 0.5820029635788231,
+      "eer": 0.4728064823258059,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "adaptive",
+      "calibrated": true,
+      "auc": 0.5813785670224749,
+      "eer": 0.46475050957463926,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "static",
+      "calibrated": false,
+      "auc": 0.6000960844607838,
+      "eer": 0.4373545369979926,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "static",
+      "calibrated": true,
+      "auc": 0.6582303500132145,
+      "eer": 0.37774639715751834,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "adaptive",
+      "calibrated": false,
+      "auc": 0.49927827615160303,
+      "eer": 0.5110341690967727,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "adaptive",
+      "calibrated": true,
+      "auc": 0.5103642388930298,
+      "eer": 0.5080884853065201,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# Part 1, Optimization 1 hyperparameters.
+#
+# window_size/temporal_window/temperature carry over from PART1's HPO-tuned
+# "fast_mode_only" profile (configs/profiles.yaml in PART1/) as the starting point --
+# they were tuned for the original 3-signal (visual/object/temporal) fast mode, before
+# this CLIP-based semantic signal existed, so they are a reasonable prior rather than a
+# claim of optimality for this 4-signal setup. Re-tuning them (vad/hpo.py-style) is a
+# natural follow-up, not done here.
+#
+# ablation variants: which combination of Opt1's three sub-features to run. Each is
+# independently toggleable so their individual contribution is measurable, not just
+# asserted -- see opt1_scorer.py's module docstring for what each one does and why.
+variants:
+  clip_only:
+    use_cleaning: false
+    use_adaptive_window: false
+  clip_full:
+    use_cleaning: true
+    use_adaptive_window: true
+
+clip_model_name: openai/clip-vit-base-patch32
+window_size: 45
+temporal_window: 25
+temperature: 0.1485
+clean_window: 3            # embedding-cleaning: how many recent raw CLIP embeddings feed the denoising average
+min_window: 3               # event-adaptive window: smallest effective window right after a detected boundary
+event_zscore_threshold: 2.5 # event-adaptive window: frame-to-frame CLIP distance jump (in std devs) counted as a boundary
+clip_text_sharpness: 150.0  # sigmoid steepness mapping the raw CLIP similarity-gap onto [0, 1] for fusion
+
+fusion_modes: [static, adaptive]
+datasets: [ucsd_ped1, ucsd_ped2, avenue]
+
+# Zero-shot, dataset-agnostic prompt bank (see opt1_scorer.py NORMAL_PROMPTS /
+# ANOMALY_PROMPTS) -- not repeated here since the code is the source of truth, but
+# documented as a hyperparameter surface: swapping these for a different
+# scene/domain (e.g. a vehicle depot) is the customization axis AnyAnomaly's paper
+# calls "C-VAD" (customizable VAD), and could be exposed here in a future revision.

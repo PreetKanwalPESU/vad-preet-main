@@ -1,0 +1,39 @@
+{
+  "generated_at": "2026-07-02T19:35:11.209512",
+  "results": [
+    {
+      "dataset": "ucsd_ped1",
+      "fusion_mode": "adaptive",
+      "mode": "full_sampled",
+      "clips_sampled": 2,
+      "frame_stride": 5,
+      "auc": 0.5691964285714286,
+      "eer": 0.42857142857142855,
+      "n_frames": 80,
+      "n_anomalous": 56
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "fusion_mode": "adaptive",
+      "mode": "full_sampled",
+      "clips_sampled": 2,
+      "frame_stride": 5,
+      "auc": 0.6451914098972923,
+      "eer": 0.3949579831932773,
+      "n_frames": 72,
+      "n_anomalous": 51
+    },
+    {
+      "dataset": "avenue",
+      "fusion_mode": "adaptive",
+      "mode": "full_sampled",
+      "clips_sampled": 2,
+      "frame_stride": 5,
+      "auc": 0.5320366132723112,
+      "eer": 0.4557589626239512,
+      "n_frames": 80,
+      "n_anomalous": 23
+    }
+  ],
+  "note": "Sampled, not full-test-set -- see METHODOLOGY.md section 6."
+}

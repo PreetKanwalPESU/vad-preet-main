@@ -1,0 +1,13 @@
+{
+  "best_params": {
+    "window_size": 40,
+    "temporal_window": 25,
+    "temperature": 1.1225402551421626
+  },
+  "best_value": 0.5496158361637579,
+  "best_trial_user_attrs": {
+    "auc_ucsd_ped1": 0.6204715408430579,
+    "auc_ucsd_ped2": 0.5306473944644102,
+    "auc_avenue": 0.49772857318380515
+  }
+}

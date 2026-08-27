@@ -1,0 +1,115 @@
+{
+  "generated_at": "2026-07-03T02:12:24.288545",
+  "variant": "clip_only+clip_full",
+  "method": "Part 1 Opt1: CLIP zero-shot semantic signal + embedding cleaning (LAVAD-inspired) + event-adaptive window (EventVAD-inspired), fast mode",
+  "results": [
+    {
+      "dataset": "ucsd_ped1",
+      "variant": "clip_only",
+      "fusion_mode": "static",
+      "auc": 0.5383556931544548,
+      "eer": 0.4553862030642216,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "variant": "clip_only",
+      "fusion_mode": "adaptive",
+      "auc": 0.5233923420920326,
+      "eer": 0.4875155460294779,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "variant": "clip_only",
+      "fusion_mode": "static",
+      "auc": 0.7024050581987877,
+      "eer": 0.39425152872391783,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "variant": "clip_only",
+      "fusion_mode": "adaptive",
+      "auc": 0.5319288741082444,
+      "eer": 0.5060998095800032,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "avenue",
+      "variant": "clip_only",
+      "fusion_mode": "static",
+      "auc": 0.6318083180894913,
+      "eer": 0.4069393600704384,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    },
+    {
+      "dataset": "avenue",
+      "variant": "clip_only",
+      "fusion_mode": "adaptive",
+      "auc": 0.5158016667879246,
+      "eer": 0.5005708088837943,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "variant": "clip_full",
+      "fusion_mode": "static",
+      "auc": 0.5395803233574131,
+      "eer": 0.46400994945886587,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped1",
+      "variant": "clip_full",
+      "fusion_mode": "adaptive",
+      "auc": 0.4961488185017597,
+      "eer": 0.5246884178772724,
+      "n_frames": 2000,
+      "n_anomalous": 1235
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "variant": "clip_full",
+      "fusion_mode": "static",
+      "auc": 0.691558158558172,
+      "eer": 0.4011257576570294,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "ucsd_ped2",
+      "variant": "clip_full",
+      "fusion_mode": "adaptive",
+      "auc": 0.5502852947486992,
+      "eer": 0.461245507697259,
+      "n_frames": 2010,
+      "n_anomalous": 1648
+    },
+    {
+      "dataset": "avenue",
+      "variant": "clip_full",
+      "fusion_mode": "static",
+      "auc": 0.6185045781637901,
+      "eer": 0.4148445666343972,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    },
+    {
+      "dataset": "avenue",
+      "variant": "clip_full",
+      "fusion_mode": "adaptive",
+      "auc": 0.5280013262885006,
+      "eer": 0.4896282791583023,
+      "n_frames": 15324,
+      "n_anomalous": 3712
+    }
+  ]
+}

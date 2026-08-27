@@ -1,0 +1,40 @@
+# Part 1, Optimization 2 hyperparameters.
+#
+# opt1_variant: which PART1_OPT1/config.yaml variant to build on (the CLIP semantic
+# signal + optional cleaning/adaptive-window). "clip_only" was the stronger static-
+# fusion performer in Opt1's own ablation, so it's the default base here.
+opt1_variant: clip_only
+
+# Windowed VLM caption + LLM anomaly judgment (see opt2_scorer.py's module docstring
+# for the measured ~40s/window cost on this repo's single 12GB Ollama host, since
+# llama3.2-vision + llama3:8b don't fit resident together and Ollama swaps between
+# them on every call).
+llm_window_size: 10
+vision_model: llama3.2-vision
+reasoning_model: llama3:8b
+
+# Dataset coverage: null (default) = every labeled clip, every frame -- 100% of each
+# dataset's test set, same scale as Opt1/Opt3's full-test-set numbers. A many-hour
+# run at this default (see opt2_scorer.py's module docstring for the estimate), but
+# resumable at window granularity, so it's safe to interrupt and restart.
+#
+# To fall back to a bounded, stratified sample instead (e.g. for a quick smoke test),
+# set clips_per_dataset to an int -- this was this module's original default,
+# mirroring PART1/scripts/run_full_benchmark_sample.py's own sampling convention:
+#   clips_per_dataset: 2
+#   frame_stride: 5
+#   max_frames_per_clip: 40
+clips_per_dataset: null
+frame_stride: 1
+max_frames_per_clip: null
+
+# Static-fusion weights rebalanced for 5 signals: the original single "semantic" slot
+# (0.30 in Part 1's DEFAULT_STATIC_WEIGHTS) is split between the CLIP signal and the
+# new LLM-judgment signal; visual/object/temporal keep their original proportions
+# relative to each other. Not tuned -- a reasonable prior, not a claim of optimality.
+static_weights:
+  semantic: 0.15
+  llm_semantic: 0.20
+  visual: 0.35
+  object: 0.20
+  temporal: 0.10
